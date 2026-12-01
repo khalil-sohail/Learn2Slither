@@ -27,6 +27,7 @@ class BoardState:
         self.board_size = GLOBAL_CONFIG.get("board_size")
         self.print_vision = GLOBAL_CONFIG.get("print_vision")
         self.board = np.zeros((self.board_size * self.board_size), dtype=int)
+        self.rng = np.random.default_rng()
         self.body = deque()
         self.red_apple = deque()
         self.green_apple = deque()
@@ -65,10 +66,15 @@ class BoardState:
         self.board[self.board_size - 1::self.board_size] = Entity.WALL
 
         while True:
-            head_row = int(np.random.randint(1, self.board_size - 1))
-            head_col = int(np.random.randint(1, self.board_size - 1))
+            margin = max(1, self.board_size // 4)
+            head_row = int(self.rng.integers(
+                margin, self.board_size - margin
+            ))
+            head_col = int(self.rng.integers(
+                margin, self.board_size - margin
+            ))
 
-            direction = int(np.random.randint(len(VISION_DIRECTIONS)))
+            direction = int(self.rng.integers(len(VISION_DIRECTIONS)))
             dr, dc = VISION_DIRECTIONS[direction]
 
             middle_row = head_row - dr
@@ -163,7 +169,7 @@ class BoardState:
         if empty_indices.size == 0:
             return False
 
-        random_index = int(np.random.choice(empty_indices))
+        random_index = int(self.rng.choice(empty_indices))
 
         self.board[random_index] = color
 
@@ -214,7 +220,7 @@ class BoardState:
 
         return Entity.SNAKE_TAIL_LEFT
 
-    def get_head_direction(self, front_index: int, behind_index: int):
+    def get_head_direction(self, front_index: int, behind_index: int) -> Entity:
         difference = front_index - behind_index
 
         if difference == self.board_size:
@@ -468,3 +474,23 @@ class BoardState:
 
         assert len(features) == 33
         return np.asarray(features, dtype=np.float32)
+
+    def get_snake_movement_direction(self) -> Action:
+        """
+        Return the current movement direction of the snake as an Action enum.
+        """
+        if len(self.body) < 2:
+            return Action.UP
+
+        head_index = self.body[-1]
+        neck_index = self.body[-2]
+        difference = head_index - neck_index
+
+        if difference == -self.board_size:
+            return Action.UP
+        elif difference == self.board_size:
+            return Action.DOWN
+        elif difference == -1:
+            return Action.LEFT
+        else:
+            return Action.RIGHT

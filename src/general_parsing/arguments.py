@@ -15,6 +15,7 @@ def checkMode(mode):
         "EVALUATE",
         "TRAIN",
         "HUMAN_PLAYING",
+        "HUMAN_VS_AGENT",
         "WATCH_TRAIN",
         "AGENT_PLAYING_EX",
         "AGENT_PLAYING_EI",

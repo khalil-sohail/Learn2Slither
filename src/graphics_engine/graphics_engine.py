@@ -150,7 +150,8 @@ class GraphicsEngine:
         self,
         score: int = 0,
         green_apple_eaten: int = 0,
-        red_apple_eaten: int = 0
+        red_apple_eaten: int = 0,
+        offset: tuple[int, int] = (0, 0)
     ):
         """
         Renders the live game statistics on the screen, including score,
@@ -207,7 +208,41 @@ class GraphicsEngine:
             value_surf = self.font.render(value, True, color)
             hud_surface.blit(value_surf, (value_col_x, row_y))
 
-        self.screen.blit(hud_surface, (10, 10))
+        self.screen.blit(hud_surface, (offset[0] + 10, offset[1] + 10))
+
+    def render_wall_divider(
+        self,
+        viewport: pygame.Rect
+    ) -> None:
+        """
+        Renders a wall texture as a vertical divider within the specified viewport.
+        """
+        texture = self.textures.get(Entity.WALL)
+        if texture is None:
+            self.screen.fill((80, 80, 80), viewport)
+            return
+
+        tile_size = viewport.width
+        if tile_size <= 0:
+            return
+
+        texture = pygame.transform.scale(
+            texture,
+            (tile_size, tile_size)
+        )
+
+        previous_clip = self.screen.get_clip()
+        self.screen.set_clip(viewport.clip(previous_clip))
+
+        try:
+            for y in range(
+                viewport.top,
+                viewport.bottom,
+                tile_size
+            ):
+                self.screen.blit(texture, (viewport.x, y))
+        finally:
+            self.screen.set_clip(previous_clip)
 
     def render_game_results_statistics(
         self,
@@ -378,95 +413,104 @@ class GraphicsEngine:
     def render_user_game_frame(
         self,
         board_array: np.ndarray,
-        is_dead: bool,
-        current_state: AppState,
         score: int,
         green_apple_eaten: int,
-        red_apple_eaten: int
-    ) -> AppState:
+        red_apple_eaten: int,
+        viewport: pygame.Rect | None = None,
+        is_dead: bool = False
+    ) -> None:
         """
-        Renders the current board state to the display surface.
-        :param board_array:
-            A 1D NumPy array representing the current board state.
-        :param head_direction: The direction the snake's head is facing.
-        :param tail_direction: The direction the snake's tail is facing.
-        :param is_dead: A boolean indicating whether the snake is dead.
-        :param current_state: The current state of the application.
-        """
-        if is_dead:
-            if current_state == AppState.TRAIN:
-                return current_state
-            return self.render_game_results_statistics(
-                score=score,
-                green_apple_eaten=green_apple_eaten,
-                red_apple_eaten=red_apple_eaten,
-                current_state=current_state
-            )
-        else:
-            self.screen.fill((25, 25, 25))
-            board_size = self.board_size
-            size = self.cell_size
-            actual_board_size = size * board_size
-            offset_x, offset_y = self.board_offsets
+        Render a complete game frame inside the supplied viewport.
 
-            if self.textures.get(Entity.GAME_BACKGROUND):
-                if (
-                    self.textures[Entity.GAME_BACKGROUND].get_size()
-                    != (actual_board_size, actual_board_size)
-                ):
-                    self.textures[Entity.GAME_BACKGROUND] = (
-                        pygame.transform.scale(
-                            self.textures[Entity.GAME_BACKGROUND],
-                            (actual_board_size, actual_board_size)
-                        )
-                    )
-                self.screen.blit(
-                    self.textures[Entity.GAME_BACKGROUND],
-                    (offset_x, offset_y)
+        If no viewport is provided, use the entire display surface.
+        """
+        if viewport is None:
+            viewport = self.screen.get_rect()
+
+        self.screen.fill((25, 25, 25), viewport)
+
+        board_size = self.board_size
+        size = min(viewport.width, viewport.height) // board_size
+        if size <= 0:
+            return
+
+        actual_board_size = size * board_size
+        offset_x = viewport.x + (viewport.width - actual_board_size) // 2
+        offset_y = viewport.y + (viewport.height - actual_board_size) // 2
+        background = self.textures.get(Entity.GAME_BACKGROUND)
+
+        if background is not None:
+            if background.get_size() != (
+                actual_board_size,
+                actual_board_size
+            ):
+                background = pygame.transform.scale(
+                    background,
+                    (actual_board_size, actual_board_size)
                 )
 
-            current_time = pygame.time.get_ticks()
-            animation_cycle = current_time % 1000
-            frame_index = 1 if animation_cycle > 600 else 0
-            for index, value in enumerate(board_array):
-                if value == Entity.EMPTY:
-                    continue
-                texture = pygame.Surface | None
-                row = index // board_size
-                col = index % board_size
-                x, y = self.cell_rect(row, col)
+            self.screen.blit(background, (offset_x, offset_y))
 
-                if value in (
-                    Entity.SNAKE_HEAD_UP,
-                    Entity.SNAKE_HEAD_DOWN,
-                    Entity.SNAKE_HEAD_LEFT,
-                    Entity.SNAKE_HEAD_RIGHT
-                ):
-                    textures = self.textures.get(value)
-                    texture = textures[frame_index] if textures else None
-                else:
-                    texture = self.textures.get(value)
+        current_time = pygame.time.get_ticks()
+        frame_index = 1 if current_time % 1000 > 600 else 0
 
-                if texture:
-                    if (size, size) != texture.get_size():
-                        texture = pygame.transform.scale(texture, (size, size))
-                    self.screen.blit(texture, (x, y))
-                else:
-                    pygame.draw.rect(
-                        self.screen,
-                        (255, 0, 255),
-                        (x, y, size, size)
+        for index, value in enumerate(board_array):
+            if value == Entity.EMPTY:
+                continue
+
+            row, col = divmod(index, board_size)
+            x = offset_x + col * size
+            y = offset_y + row * size
+            texture: pygame.Surface | None = None
+
+            if value in (
+                Entity.SNAKE_HEAD_UP,
+                Entity.SNAKE_HEAD_DOWN,
+                Entity.SNAKE_HEAD_LEFT,
+                Entity.SNAKE_HEAD_RIGHT
+            ):
+                textures = self.textures.get(value)
+                texture = textures[frame_index] if textures else None
+            else:
+                texture = self.textures.get(value)
+
+            if texture is not None:
+                if texture.get_size() != (size, size):
+                    texture = pygame.transform.scale(
+                        texture,
+                        (size, size)
                     )
 
-            self.render_live_results_statistics(
-                score=score,
-                green_apple_eaten=green_apple_eaten,
-                red_apple_eaten=red_apple_eaten
-            )
-            pygame.display.flip()
-            self.clock.tick(GLOBAL_CONFIG.get("fps_cap"))
+                self.screen.blit(texture, (x, y))
+            else:
+                pygame.draw.rect(
+                    self.screen,
+                    (255, 0, 255),
+                    (x, y, size, size)
+                )
 
-        return current_state
+        self.render_live_results_statistics(
+            score=score,
+            green_apple_eaten=green_apple_eaten,
+            red_apple_eaten=red_apple_eaten,
+            offset=(viewport.x, viewport.y)
+        )
+
+        if is_dead:
+            overlay = pygame.Surface(
+                viewport.size,
+                pygame.SRCALPHA
+            )
+            overlay.fill((0, 0, 0, 130))
+
+            self.screen.blit(overlay, viewport.topleft)
+
+            self.draw_text(
+                "GAME OVER",
+                (255, 70, 70),
+                viewport.centerx,
+                viewport.centery
+            )
 
     def render_lobby(self) -> AppState:
         """
@@ -493,15 +537,17 @@ class GraphicsEngine:
 
         center_x = self.window_size // 2 - 175
         play_btn = pygame.Rect(center_x, 200, 350, 50)
-        watch_train_btn = pygame.Rect(center_x, 270, 350, 50)
-        agent_play_EX_btn = pygame.Rect(center_x, 340, 350, 50)
-        agent_play_EI_btn = pygame.Rect(center_x, 410, 350, 50)
-        config_btn = pygame.Rect(center_x, 480, 350, 50)
+        challenge_btn = pygame.Rect(center_x, 270, 350, 50)
+        watch_train_btn = pygame.Rect(center_x, 340, 350, 50)
+        agent_play_EX_btn = pygame.Rect(center_x, 410, 350, 50)
+        agent_play_EI_btn = pygame.Rect(center_x, 480, 350, 50)
+        config_btn = pygame.Rect(center_x, 550, 350, 50)
 
         btn_normal = (50, 50, 50, 60)
         btn_hover = (100, 100, 200, 120)
 
         self.draw_button(play_btn, "HUMAN PLAYER", btn_normal, btn_hover)
+        self.draw_button(challenge_btn, "HUMAN VS AGENT", btn_normal, btn_hover)
         self.draw_button(
             watch_train_btn,
             "WATCH AGENT TRAINING",
@@ -532,6 +578,8 @@ class GraphicsEngine:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if play_btn.collidepoint(event.pos):
                     return AppState.HUMAN_PLAYING
+                elif challenge_btn.collidepoint(event.pos):
+                    return AppState.HUMAN_VS_AGENT
                 elif watch_train_btn.collidepoint(event.pos):
                     return AppState.WATCH_TRAIN
                 elif agent_play_EX_btn.collidepoint(event.pos):
@@ -835,6 +883,269 @@ class GraphicsEngine:
         )
         return is_hovered
 
+    def render_competition_results(
+        self,
+        human_score: int,
+        agent_score: int
+    ) -> AppState:
+        """
+        Display the final Human vs Agent competition results.
+
+        Blocks until the user returns to the lobby
+        or closes the application.
+        """
+        window_width, window_height = self.screen.get_size()
+        center_x = window_width // 2
+        center_y = window_height // 2
+
+        white = (255, 255, 255)
+        green = (80, 255, 120)
+        red = (255, 90, 90)
+        yellow = (255, 210, 80)
+        gray = (170, 170, 180)
+
+        # Determine the winner.
+        if human_score > agent_score:
+            title = "HUMAN WINS"
+            title_color = green
+            human_color = green
+            agent_color = white
+
+        elif agent_score > human_score:
+            title = "AGENT WINS"
+            title_color = red
+            human_color = white
+            agent_color = red
+
+        else:
+            title = "DRAW"
+            title_color = yellow
+            human_color = yellow
+            agent_color = yellow
+
+        # Darken the final competition frame.
+        overlay = pygame.Surface(
+            (window_width, window_height),
+            pygame.SRCALPHA
+        )
+        overlay.fill((0, 0, 0, 190))
+        self.screen.blit(overlay, (0, 0))
+
+        # Create the central results card.
+        card_rect = pygame.Rect(
+            0,
+            0,
+            600,
+            400
+        )
+        card_rect.center = (center_x, center_y)
+        card_surface = pygame.Surface(
+            card_rect.size,
+            pygame.SRCALPHA
+        )
+
+        pygame.draw.rect(
+            card_surface,
+            (25, 25, 30, 240),
+            card_surface.get_rect(),
+            border_radius=16
+        )
+
+        pygame.draw.rect(
+            card_surface,
+            (255, 255, 255, 40),
+            card_surface.get_rect(),
+            width=1,
+            border_radius=16
+        )
+
+        self.screen.blit(
+            card_surface,
+            card_rect.topleft
+        )
+
+        # Results header.
+        self.draw_text(
+            "MATCH COMPLETE",
+            gray,
+            center_x,
+            card_rect.top + 40
+        )
+
+        title_font = pygame.font.SysFont(
+            "Arial",
+            48,
+            bold=True
+        )
+        score_font = pygame.font.SysFont(
+            "Arial",
+            56,
+            bold=True
+        )
+        title_surface = title_font.render(
+            title,
+            True,
+            title_color
+        )
+
+        self.screen.blit(
+            title_surface,
+            title_surface.get_rect(
+                center=(center_x, card_rect.top + 100)
+            )
+        )
+
+        # Score columns.
+        human_x = center_x - 150
+        agent_x = center_x + 150
+
+        self.draw_text(
+            "HUMAN",
+            white,
+            human_x,
+            card_rect.top + 175
+        )
+        self.draw_text(
+            "AGENT",
+            white,
+            agent_x,
+            card_rect.top + 175
+        )
+        self.draw_text(
+            "VS",
+            gray,
+            center_x,
+            card_rect.top + 235
+        )
+
+        human_surface = score_font.render(
+            str(human_score),
+            True,
+            human_color
+        )
+        agent_surface = score_font.render(
+            str(agent_score),
+            True,
+            agent_color
+        )
+        self.screen.blit(
+            human_surface,
+            human_surface.get_rect(
+                center=(human_x, card_rect.top + 235)
+            )
+        )
+        self.screen.blit(
+            agent_surface,
+            agent_surface.get_rect(
+                center=(agent_x, card_rect.top + 235)
+            )
+        )
+
+        # Return button.
+        button_rect = pygame.Rect(
+            0,
+            0,
+            350,
+            54
+        )
+        button_rect.center = (
+            center_x,
+            card_rect.bottom - 55
+        )
+
+        # Cache the static results screen.
+        results_background = self.screen.copy()
+        while True:
+            self.screen.blit(results_background, (0, 0))
+            self.draw_button(
+                button_rect,
+                "RETURN TO LOBBY",
+                (50, 50, 55),
+                (90, 100, 200)
+            )
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return AppState.EXIT
+
+                elif event.type == pygame.KEYDOWN:
+                    if event.key in (
+                        pygame.K_ESCAPE,
+                        pygame.K_RETURN
+                    ):
+                        return AppState.LOBBY
+
+                elif (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and event.button == 1
+                    and button_rect.collidepoint(event.pos)
+                ):
+                    return AppState.LOBBY
+
+            pygame.display.flip()
+            self.clock.tick(60)
+
+    def render_countdown(
+        self,
+        seconds: int = 3
+    ) -> bool:
+        """
+        Display a countdown over the current game frame.
+
+        Returns:
+            True: Countdown completed.
+            False: User requested to exit.
+        """
+        if seconds < 0:
+            raise ValueError("Countdown cannot be negative.")
+
+        width, height = self.screen.get_size()
+        center = (width // 2, height // 2)
+        background = self.screen.copy()
+        overlay = pygame.Surface(
+            (width, height),
+            pygame.SRCALPHA
+        )
+        overlay.fill((0, 0, 0, 150))
+        font = pygame.font.SysFont(
+            "Arial",
+            int(min(width, height) * 0.20),
+            bold=True
+        )
+
+        for number in range(seconds, -1, -1):
+            start_time = pygame.time.get_ticks()
+            duration = 1000 if number > 0 else 350
+            color = (
+                (255, 255, 255) if number > 0
+                else (80, 255, 120)
+            )
+
+            text = font.render(str(number), True, color)
+            text_rect = text.get_rect(center=center)
+            while pygame.time.get_ticks() - start_time < duration:
+                for event in pygame.event.get():
+                    if (
+                        event.type == pygame.QUIT
+                        or (
+                            event.type == pygame.KEYDOWN
+                            and event.key == pygame.K_ESCAPE
+                        )
+                    ):
+                        return False
+
+                self.screen.blit(background, (0, 0))
+                self.screen.blit(overlay, (0, 0))
+                self.screen.blit(text, text_rect)
+
+                pygame.display.flip()
+                self.clock.tick(60)
+
+        self.screen.blit(background, (0, 0))
+        pygame.display.flip()
+
+        return True
+
     def wait_for_step(self):
         """
         Pauses the game loop until the user presses the spacebar.
@@ -846,3 +1157,13 @@ class GraphicsEngine:
         Safely closes the graphics engine and quits pygame.
         """
         pygame.quit()
+
+    def resize(self, width: int, height: int) -> None:
+        """Resize the existing display window."""
+        self.screen = pygame.display.set_mode((width, height))
+
+
+    def present_frame(self) -> None:
+        """Present the completed frame and regulate FPS."""
+        pygame.display.flip()
+        self.clock.tick(GLOBAL_CONFIG.get("fps_cap"))

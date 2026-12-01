@@ -1,9 +1,9 @@
-
 from app_config import GLOBAL_CONFIG
+from constants import Action, Entity
 from moves_engine import MovesEngine
 from board_state import BoardState
-from constants import Action, Entity
 from gymnasium import spaces
+from copy import deepcopy
 
 import numpy as np
 
@@ -19,6 +19,9 @@ class GymnasiumWrapper:
         self.red_apple_reward = GLOBAL_CONFIG.get("reward_red_apple")
         self.death_reward = GLOBAL_CONFIG.get("reward_death")
         self.step_reward = GLOBAL_CONFIG.get("reward_step")
+
+        self.episode_steps = 0
+        self.max_episode_steps = max(1_000, self.board_size * self.board_size)
 
         self.observation_space = spaces.Box(
             low=0.0,
@@ -39,12 +42,12 @@ class GymnasiumWrapper:
         if GLOBAL_CONFIG.get("board_size") != self.board_size:
             GLOBAL_CONFIG.update("board_size", self.board_size)
 
+        self.episode_steps = 0
+        self.max_episode_steps = max(1_000, self.board_size * self.board_size)
+
         self.board.reset_game()
         self.physics.reset_board_size()
         self.reset_training_progress()
-
-        self.episode_steps = 0
-        self.max_episode_steps = max(1_000, self.board_size * self.board_size)
 
     def reset_training_progress(self):
         """
@@ -215,3 +218,18 @@ class GymnasiumWrapper:
             stop_training = self.should_stop_training()
 
         return vision_vector, reward, is_dead, stop_training
+
+    def copy(self) -> "GymnasiumWrapper":
+        """
+        Create an independent copy of the current environment.
+
+        Preserves:
+            Board configuration and state.
+            Snake position, body and direction.
+            Apple positions and game statistics.
+            Physics engine state.
+            Reward configuration.
+            Episode and training progress.
+            Environment-owned random generator state, if copyable.
+        """
+        return deepcopy(self)

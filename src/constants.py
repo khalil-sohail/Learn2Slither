@@ -36,7 +36,8 @@ class AppState(IntEnum):
     EVALUATE = 2
     TRAIN = 3
     HUMAN_PLAYING = 4
-    WATCH_TRAIN = 5
-    AGENT_PLAYING_EX = 6
-    AGENT_PLAYING_EI = 7
-    EXIT = 8
+    HUMAN_VS_AGENT = 5
+    WATCH_TRAIN = 6
+    AGENT_PLAYING_EX = 7
+    AGENT_PLAYING_EI = 8
+    EXIT = 9
